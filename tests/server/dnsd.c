@@ -188,7 +188,7 @@ static const char *type2string(uint16_t qtype)
  * Return query (qname + type + class), type and id.
  */
 static int store_incoming(const char *source, int query_id,
-                          const unsigned char *data, size_t size,
+                          const unsigned char *data, size_t datalen,
                           unsigned char *qbuf, size_t qbuflen, size_t *qlen,
                           uint16_t *qtype, uint16_t *idp)
 {
@@ -200,11 +200,17 @@ static int store_incoming(const char *source, int query_id,
   uint16_t qd;
   const uint8_t *qptr;
   char name[256];
-  size_t qsize;
+  size_t qsize, size;
 
   *qlen = 0;
   *qtype = 0;
   *idp = 0;
+
+  size = datalen;
+  if(datalen < 16) {
+    logmsg("query data size is too small: %ld", (long)datalen);
+    return -1;
+  }
 
   snprintf(dumpfile, sizeof(dumpfile), "%s/dnsd.input", logdir);
 
@@ -782,11 +788,11 @@ static void queue_udp_clear(void)
 }
 
 /* this is an answer to a question */
-static struct udp_resp *
-udp_resp_create(int query_id,
-                const struct sockaddr *addr, curl_socklen_t addrlen,
-                const unsigned char *qbuf, size_t qlen,
-                uint16_t qtype, uint16_t id)
+static struct udp_resp *udp_resp_create(int query_id,
+                                        const struct sockaddr *addr,
+                                        curl_socklen_t addrlen,
+                                        const unsigned char *qbuf, size_t qlen,
+                                        uint16_t qtype, uint16_t id)
 {
   struct udp_resp *resp;
   timediff_t delay_ms = 0;
@@ -797,7 +803,7 @@ udp_resp_create(int query_id,
 
   resp->query_id = query_id;
   /* on some platforms `curl_socklen_t` is an `int`. Casting might
-  * wrap this, but then it still has to fit our record size. */
+   * wrap this, but then it still has to fit our record size. */
   if((size_t)addrlen > sizeof(resp->addr)) {
     logmsg("[%d-UDP] unable to handle addrlen of %zu",
            query_id, (size_t)addrlen);

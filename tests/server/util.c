@@ -33,6 +33,10 @@
 #include <share.h>
 #endif
 
+#if defined(CURL_WINDOWS_UWP) && !defined(CURL_DEBUG_NO_WIN32_WND)
+#define CURL_DEBUG_NO_WIN32_WND
+#endif
+
 void loghex(const unsigned char *buffer, ssize_t len)
 {
   char data[12000];
@@ -322,7 +326,7 @@ storerequest_cleanup:
            errno, curlx_strerror(errno, errbuf, sizeof(errbuf)));
 }
 
-static bool initiate_exit(int signum)  /* stay signal-safe */
+static bool initiate_exit(int signum)  /* keep signal-safe */
 {
   if(got_exit_signal == 0) {
     got_exit_signal = 1;
@@ -367,7 +371,7 @@ static SIGHANDLER_T old_sigterm_handler = SIG_ERR;
  * the POSIX specification:
  *   https://pubs.opengroup.org/onlinepubs/009695399/functions/xsh_chap02_04.html#tag_02_04_03
  */
-static void exit_signal_handler(int signum)  /* stay signal-safe */
+static void exit_signal_handler(int signum)  /* keep signal-safe */
 {
   int old_errno = errno;
   exit_msg = "exit_signal_handler(): triggered";
@@ -417,7 +421,7 @@ static SIGHANDLER_T set_signal(int signum, SIGHANDLER_T handler, int norestart)
  * application, such as one in UNIX, to become multi-threaded and cause
  * unexpected behavior.
  */
-static BOOL WINAPI ctrl_event_handler(DWORD dwCtrlType)  /* stay signal-safe */
+static BOOL WINAPI ctrl_event_handler(DWORD dwCtrlType)  /* keep signal-safe */
 {
   static const char msgU[] = "ctrl_event_handler(): unhandled\n";
   static const char msgH[] = "ctrl_event_handler(): handled\n";
@@ -450,7 +454,7 @@ static BOOL WINAPI ctrl_event_handler(DWORD dwCtrlType)  /* stay signal-safe */
   return TRUE;
 }
 
-#ifndef CURL_WINDOWS_UWP
+#ifndef CURL_DEBUG_NO_WIN32_WND
 static DWORD thread_main_id = 0;
 static HANDLE thread_main_window = NULL;
 static HWND hidden_main_window = NULL;
@@ -538,7 +542,7 @@ static DWORD WINAPI main_window_loop(void *lpParameter)
   hidden_main_window = NULL;
   return (DWORD)msg.wParam;
 }
-#endif /* CURL_WINDOWS_UWP */
+#endif /* !CURL_DEBUG_NO_WIN32_WND */
 #endif /* !_WIN32 */
 
 void install_signal_handlers(bool keep_sigalrm)
@@ -592,7 +596,7 @@ void install_signal_handlers(bool keep_sigalrm)
   if(!SetConsoleCtrlHandler(ctrl_event_handler, TRUE))
     logmsg("cannot install CTRL event handler");
 
-#ifndef CURL_WINDOWS_UWP
+#ifndef CURL_DEBUG_NO_WIN32_WND
   thread_main_window = CreateThread(NULL, 0, &main_window_loop,
                                     GetModuleHandle(NULL), 0, &thread_main_id);
   if(!thread_main_window || !thread_main_id)
@@ -629,7 +633,7 @@ void restore_signal_handlers(bool keep_sigalrm)
 #endif
 #else /* _WIN32 */
   (void)SetConsoleCtrlHandler(ctrl_event_handler, FALSE);
-#ifndef CURL_WINDOWS_UWP
+#ifndef CURL_DEBUG_NO_WIN32_WND
   if(thread_main_window && thread_main_id) {
     if(PostThreadMessage(thread_main_id, WM_APP, 0, 0)) {
       if(WaitForSingleObjectEx(thread_main_window, INFINITE, TRUE)) {
@@ -1093,13 +1097,11 @@ int open_stream_sock(curl_socket_t *psock, uint16_t *pport)
     srvr_sockaddr_union_t localaddr;
     memset(&localaddr, 0, sizeof(localaddr));
 #ifdef USE_IPV6
-    if(socket_domain != AF_INET6)
+    if(socket_domain == AF_INET6)
+      la_size = sizeof(localaddr.sa6);
+    else
 #endif
       la_size = sizeof(localaddr.sa4);
-#ifdef USE_IPV6
-    else
-      la_size = sizeof(localaddr.sa6);
-#endif
     if(getsockname(sock, &localaddr.sa, &la_size) < 0) {
       sockerr = SOCKERRNO;
       logmsg("getsockname() failed with error (%d) %s",
@@ -1107,6 +1109,7 @@ int open_stream_sock(curl_socket_t *psock, uint16_t *pport)
       result = 1;
       goto out;
     }
+
     switch(localaddr.sa.sa_family) {
     case AF_INET:
       port = ntohs(localaddr.sa4.sin_port);
