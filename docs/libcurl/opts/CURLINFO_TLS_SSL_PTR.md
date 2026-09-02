@@ -127,7 +127,8 @@ https://github.com/curl/curl/issues/685
 #include <curl/curl.h>
 #include <openssl/ssl.h>
 
-CURL *curl;
+static CURL *curl;
+
 static size_t wf(char *ptr, size_t size, size_t nmemb, void *stream)
 {
   const struct curl_tlssessioninfo *info = NULL;
@@ -142,7 +143,7 @@ static size_t wf(char *ptr, size_t size, size_t nmemb, void *stream)
 
 int main(int argc, char *argv[])
 {
-  CURLcode result;
+  CURLcode result = CURLE_OK;
   curl = curl_easy_init();
   if(curl) {
     curl_easy_setopt(curl, CURLOPT_URL, "https://example.com");
@@ -150,7 +151,7 @@ int main(int argc, char *argv[])
     result = curl_easy_perform(curl);
     curl_easy_cleanup(curl);
   }
-  return result;
+  return (int)result;
 }
 ~~~
 

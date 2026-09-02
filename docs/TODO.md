@@ -438,13 +438,6 @@ use text frames.
 An abandoned attempt to add support for this exists in [PR
 22093](https://github.com/curl/curl/pull/22093).
 
-# FILE
-
-## Directory listing on non-POSIX
-
-Listing the contents of a directory accessed with FILE only works on platforms
-with `opendir()`. Support could be added for more systems, like Windows.
-
 # TLS
 
 ## `TLS-PSK` with OpenSSL
@@ -709,10 +702,10 @@ RFC 6266 documents how UTF-8 names can be passed to a client in the
 
 [curl issue 1888](https://github.com/curl/curl/issues/1888)
 
-## Option to make `-Z` merge lined based outputs on stdout
+## Option to make `-Z` merge line-based outputs on stdout
 
-When a user requests multiple lined based files using `-Z` and sends them to
-stdout, curl does not *merge* and send complete lines fine but may send
+When a user requests multiple line-based files using `-Z` and sends them to
+stdout, curl does not *merge* and send complete lines but may send
 partial lines from several sources.
 
 [curl issue 5175](https://github.com/curl/curl/issues/5175)
@@ -969,8 +962,6 @@ See [curl issue 4477](https://github.com/curl/curl/issues/4477)
 
 The rate-limiting logic is done in the PERFORMING state in multi.c but MQTT is
 not (yet) implemented to use that.
-
-## Support MQTTS
 
 ## Handle network blocks
 

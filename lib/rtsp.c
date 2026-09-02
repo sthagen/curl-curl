@@ -319,14 +319,14 @@ struct rtsp_blocks {
   const char *request;
   const char *session_id;
   const char *accept;
-  const char *accept_encoding;
   const char *range;
-  const char *referrer;
   const char *stream_uri;
-  const char *transport;
-  const char *uagent;
   const char *hd_proxy_auth;
   const char *hd_auth;
+  char *referrer;
+  char *accept_encoding;
+  char *transport;
+  BIT(transport_alloc); /* if 'transport' is allocated */
 };
 
 static CURLcode rtsp_setup_request(struct Curl_easy *data,
@@ -336,11 +336,11 @@ static CURLcode rtsp_setup_request(struct Curl_easy *data,
   CURLcode result = CURLE_OK;
   struct connectdata *conn = data->conn;
 
-  b->session_id = data->set.str[STRING_RTSP_SESSION_ID];
+  b->session_id = CURL_EASY_STR(data, STRING_RTSP_SESSION_ID);
 
   /* Stream URI. Default to server '*' if not specified */
-  if(data->set.str[STRING_RTSP_STREAM_URI])
-    b->stream_uri = data->set.str[STRING_RTSP_STREAM_URI];
+  if(CURL_EASY_STR(data, STRING_RTSP_STREAM_URI))
+    b->stream_uri = CURL_EASY_STR(data, STRING_RTSP_STREAM_URI);
   else
     b->stream_uri = "*";
 
@@ -348,20 +348,19 @@ static CURLcode rtsp_setup_request(struct Curl_easy *data,
   b->transport = Curl_checkheaders(data, STRCONST("Transport"));
   if(rtspreq == RTSPREQ_SETUP && !b->transport) {
     /* New Transport: setting? */
-    if(data->set.str[STRING_RTSP_TRANSPORT]) {
-      result = rtsp_header_alloc("Transport",
-                                 data->set.str[STRING_RTSP_TRANSPORT],
-                                 &data->state.aptr.rtsp_transport);
+    if(CURL_EASY_STR(data, STRING_RTSP_TRANSPORT)) {
+      result = rtsp_header_alloc(
+        "Transport", CURL_EASY_STR(data, STRING_RTSP_TRANSPORT),
+        &b->transport);
       if(result)
         return result;
+      b->transport_alloc = TRUE;
     }
     else {
       failf(data,
             "Refusing to issue an RTSP SETUP without a Transport: header.");
       return CURLE_BAD_FUNCTION_ARGUMENT;
     }
-
-    b->transport = data->state.aptr.rtsp_transport;
   }
 
   /* Accept Headers for DESCRIBE requests */
@@ -372,27 +371,13 @@ static CURLcode rtsp_setup_request(struct Curl_easy *data,
 
     /* Accept-Encoding header */
     if(!Curl_checkheaders(data, STRCONST("Accept-Encoding")) &&
-       data->set.str[STRING_ENCODING]) {
+       CURL_EASY_STR(data, STRING_ENCODING)) {
       result = rtsp_header_alloc("Accept-Encoding",
-                                 data->set.str[STRING_ENCODING],
-                                 &data->state.aptr.accept_encoding);
+                                 CURL_EASY_STR(data, STRING_ENCODING),
+                                 &b->accept_encoding);
       if(result)
         return result;
-      b->accept_encoding = data->state.aptr.accept_encoding;
     }
-  }
-
-  /* The User-Agent string might have been allocated already, because
-     it might have been used in the proxy connect, but if we have got a header
-     with the user-agent string specified, we erase the previously made string
-     here. */
-  if(Curl_checkheaders(data, STRCONST("User-Agent")) &&
-     data->state.aptr.uagent) {
-    curlx_safefree(data->state.aptr.uagent);
-  }
-  else if(!Curl_checkheaders(data, STRCONST("User-Agent")) &&
-          data->set.str[STRING_USERAGENT]) {
-    b->uagent = data->state.aptr.uagent;
   }
 
   /* setup the authentication headers */
@@ -407,13 +392,13 @@ static CURLcode rtsp_setup_request(struct Curl_easy *data,
   b->hd_auth = data->req.hd_auth;
 
   /* Referrer */
-  curlx_safefree(data->state.aptr.ref);
   if(Curl_bufref_ptr(&data->state.referer) &&
-     !Curl_checkheaders(data, STRCONST("Referer")))
-    data->state.aptr.ref =
+     !Curl_checkheaders(data, STRCONST("Referer"))) {
+    b->referrer =
       curl_maprintf("Referer: %s\r\n", Curl_bufref_ptr(&data->state.referer));
-
-  b->referrer = data->state.aptr.ref;
+    if(!b->referrer)
+      result = CURLE_OUT_OF_MEMORY;
+  }
 
   /*
    * Range Header
@@ -421,7 +406,8 @@ static CURLcode rtsp_setup_request(struct Curl_easy *data,
    *
    * Go ahead and use the Range stuff supplied for HTTP
    */
-  if(data->state.use_range &&
+  if(!result &&
+     data->state.use_range &&
      ((rtspreq == RTSPREQ_PLAY) ||
       (rtspreq == RTSPREQ_PAUSE) ||
       (rtspreq == RTSPREQ_RECORD))) {
@@ -430,9 +416,9 @@ static CURLcode rtsp_setup_request(struct Curl_easy *data,
     if(!Curl_checkheaders(data, STRCONST("Range")) && data->state.range) {
       result = rtsp_header_alloc("Range",
                                  data->state.range,
-                                 &data->state.aptr.rangeline);
+                                 &data->state.rangeline);
       if(!result)
-        b->range = data->state.aptr.rangeline;
+        b->range = data->state.rangeline;
     }
   }
   return result;
@@ -444,6 +430,7 @@ static CURLcode rtsp_do(struct Curl_easy *data, bool *done)
 {
   CURLcode result = CURLE_OK;
   const unsigned char rtspreq = data->set.rtspreq;
+  const char *str;
   struct RTSP *rtsp = Curl_meta_get(data, CURL_META_RTSP_EASY);
   struct dynbuf req_buffer;
   struct rtsp_blocks block;
@@ -513,19 +500,25 @@ static CURLcode rtsp_do(struct Curl_easy *data, bool *done)
                           "%s" /* accept-encoding */
                           "%s" /* range */
                           "%s" /* referrer */
-                          "%s" /* user-agent */
-                          "%s" /* hd_proxy_auth */
-                          "%s" /* hd_auth */
                           ,
                           block.transport ? block.transport : "",
                           block.accept ? block.accept : "",
                           block.accept_encoding ? block.accept_encoding : "",
                           block.range ? block.range : "",
-                          block.referrer ? block.referrer : "",
-                          block.uagent ? block.uagent : "",
-                          block.hd_proxy_auth ? block.hd_proxy_auth : "",
-                          block.hd_auth ? block.hd_auth : "");
+                          block.referrer ? block.referrer : "");
 
+  str = CURL_EASY_STR(data, STRING_USERAGENT);
+  if(!result && str && *str &&
+     !Curl_checkheaders(data, STRCONST("User-Agent")))
+    result = curlx_dyn_addf(&req_buffer,
+                            "User-Agent: %s\r\n", str);
+
+  if(!result)
+    result = curlx_dyn_addf(&req_buffer,
+                            "%s" /* hd_proxy_auth */
+                            "%s", /* hd_auth */
+                            block.hd_proxy_auth ? block.hd_proxy_auth : "",
+                            block.hd_auth ? block.hd_auth : "");
   if(result)
     goto out;
 
@@ -567,6 +560,10 @@ static CURLcode rtsp_do(struct Curl_easy *data, bool *done)
     result = Curl_pgrsUpdate(data);
   }
 out:
+  if(block.transport_alloc)
+    curlx_free(block.transport);
+  curlx_free(block.accept_encoding);
+  curlx_free(block.referrer);
   curlx_dyn_free(&req_buffer);
   return result;
 }
@@ -979,7 +976,7 @@ CURLcode Curl_rtsp_parseheader(struct Curl_easy *data, const char *header)
     data->state.rtsp_CSeq_recv = rtsp->CSeq_recv = (uint32_t)CSeq;
   }
   else if(checkprefix("Session:", header)) {
-    const char *start, *end;
+    const char *start, *end, *str;
     size_t idlen;
 
     /* Find the first non-space letter */
@@ -1002,24 +999,24 @@ CURLcode Curl_rtsp_parseheader(struct Curl_easy *data, const char *header)
       end++;
     idlen = end - start;
 
-    if(data->set.str[STRING_RTSP_SESSION_ID]) {
+    str = CURL_EASY_STR(data, STRING_RTSP_SESSION_ID);
+    if(str) {
 
       /* If the Session ID is set, then compare */
-      if(strlen(data->set.str[STRING_RTSP_SESSION_ID]) != idlen ||
-         strncmp(start, data->set.str[STRING_RTSP_SESSION_ID], idlen)) {
+      if(strlen(str) != idlen ||
+         strncmp(start, str, idlen)) {
         failf(data, "Got RTSP Session ID Line [%s], but wanted ID [%s]",
-              start, data->set.str[STRING_RTSP_SESSION_ID]);
+              start, str);
         return CURLE_RTSP_SESSION_ERROR;
       }
     }
     else {
       /* If the Session ID is not set, and we find it in a response, then set
        * it.
-       */
-
-      /* Copy the id substring into a new buffer */
-      data->set.str[STRING_RTSP_SESSION_ID] = curlx_memdup0(start, idlen);
-      if(!data->set.str[STRING_RTSP_SESSION_ID])
+       * Copy the id substring into a new buffer */
+      void *mem = curlx_memdup0(start, idlen);
+      if(!mem ||
+         CURL_EASY_STR_SETN(data, STRING_RTSP_SESSION_ID, mem))
         return CURLE_OUT_OF_MEMORY;
     }
   }
