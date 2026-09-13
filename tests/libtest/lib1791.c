@@ -1,5 +1,3 @@
-#ifndef HEADER_CURL_SMB_H
-#define HEADER_CURL_SMB_H
 /***************************************************************************
  *                                  _   _ ____  _
  *  Project                     ___| | | |  _ \| |
@@ -7,7 +5,6 @@
  *                            | (__| |_| |  _ <| |___
  *                             \___|\___/|_| \_\_____|
  *
- * Copyright (C) Bill Nagel <wnagel@tycoint.com>, Exacq Technologies
  * Copyright (C) Daniel Stenberg, <daniel@haxx.se>, et al.
  *
  * This software is licensed as described in the file COPYING, which
@@ -24,8 +21,39 @@
  * SPDX-License-Identifier: curl
  *
  ***************************************************************************/
-#if defined(CURL_ENABLE_SMB) && defined(USE_CURL_NTLM_CORE)
-extern const struct Curl_protocol Curl_protocol_smb;
-#endif
+#include "first.h"
 
-#endif /* HEADER_CURL_SMB_H */
+static CURLcode test_lib1791(const char *URL)
+{
+  CURL *curl;
+  CURL *copy;
+  CURLcode result = CURLE_OK;
+  (void)URL;
+
+  if(curl_global_init(CURL_GLOBAL_ALL) != CURLE_OK) {
+    curl_mfprintf(stderr, "curl_global_init() failed\n");
+    return TEST_ERR_MAJOR_BAD;
+  }
+
+  curl = curl_easy_init();
+  if(!curl) {
+    curl_mfprintf(stderr, "curl_easy_init() failed\n");
+    curl_global_cleanup();
+    return TEST_ERR_MAJOR_BAD;
+  }
+
+  (void)curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE_LARGE, (curl_off_t)0);
+  (void)curl_easy_setopt(curl, CURLOPT_COPYPOSTFIELDS, "");
+
+  copy = curl_easy_duphandle(curl);
+
+  if(copy)
+    curl_easy_cleanup(copy);
+  else
+    result = TEST_ERR_FAILURE;
+
+  curl_easy_cleanup(curl);
+  curl_global_cleanup();
+
+  return result;
+}
