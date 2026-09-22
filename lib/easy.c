@@ -177,6 +177,11 @@ static CURLcode global_init(long flags, bool memoryfuncs)
     goto fail;
   }
 
+  if(Curl_hash_global_init()) {
+    DEBUGF(curl_mfprintf(stderr, "Error: Curl_hash_global_init failed\n"));
+    goto fail;
+  }
+
   if(!Curl_vquic_init()) {
     DEBUGF(curl_mfprintf(stderr, "Error: Curl_vquic_init failed\n"));
     goto fail;
@@ -1299,8 +1304,13 @@ CURLcode curl_easy_recv(CURL *curl, void *buffer, size_t buflen, size_t *n)
   CURLcode result;
 
   if(CURL_EAPI_ENTER(&guard, curl, easy_recv, &result)) {
+    if(!n) {
+      result = CURLE_BAD_FUNCTION_ARGUMENT;
+      goto out;
+    }
     result = Curl_easy_recv(curl, buffer, buflen, n);
   }
+out:
   CURL_EAPI_LEAVE(&guard);
   return result;
 }
@@ -1369,9 +1379,14 @@ CURLcode curl_easy_send(CURL *curl, const void *buffer, size_t buflen,
     struct Curl_easy *data = curl;
     size_t written = 0;
 
+    if(!n) {
+      result = CURLE_BAD_FUNCTION_ARGUMENT;
+      goto out;
+    }
     result = Curl_senddata(data, buffer, buflen, &written);
     *n = written;
   }
+out:
   CURL_EAPI_LEAVE(&guard);
   return result;
 }
