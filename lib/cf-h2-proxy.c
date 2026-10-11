@@ -580,7 +580,7 @@ static int proxy_h2_on_header(nghttp2_session *session,
 
   if(namelen == CURL_CSTRLEN(HTTP_PSEUDO_STATUS) &&
      !memcmp(HTTP_PSEUDO_STATUS, name, namelen)) {
-    int http_status;
+    int32_t http_status;
     struct http_resp *resp;
 
     /* status: always comes first, we might get more than one response,
@@ -725,7 +725,7 @@ static CURLcode proxy_h2_submit(
   CURLcode result;
 
   (void)cf;
-  Curl_dynhds_init(&h2_headers, 0, DYN_HTTP_REQUEST);
+  Curl_dynhds_init(&h2_headers, MAX_HTTP_RESP_HEADER_COUNT, DYN_HTTP_REQUEST);
   result = Curl_http_req_to_h2(&h2_headers, req, data);
   if(result)
     goto out;

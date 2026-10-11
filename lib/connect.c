@@ -73,7 +73,7 @@ UNITTEST timediff_t timeleft_now_ms(struct Curl_easy *data,
   timediff_t timeleft_ms = 0;
   timediff_t ctimeleft_ms = 0;
 
-  if(data->conn && Curl_cshutdn_has_started(data->conn, FIRSTSOCKET))
+  if(data->conn && CURL_CONN_IN_SHUTDOWN(data->conn, FIRSTSOCKET))
     return Curl_cshutdn_timeleft_ms(data, data->conn, FIRSTSOCKET);
   else if(Curl_is_connecting(data)) {
     timediff_t ctimeout_ms = (data->set.connecttimeout > 0) ?
@@ -121,31 +121,15 @@ timediff_t Curl_timeleft_now_ms(struct Curl_easy *data,
 curl_socket_t Curl_getconnectinfo(struct Curl_easy *data,
                                   struct connectdata **connp)
 {
-  DEBUGASSERT(data);
-
   /* this works for an easy handle:
    * - that has been used for curl_easy_perform()
    * - that is associated with a multi handle, and whose connection
    *   was detached with CURLOPT_CONNECT_ONLY
    */
-  if(data->state.lastconnect_id != -1) {
-    struct connectdata *conn;
-
-    conn = Curl_cpool_get_conn(data, data->state.lastconnect_id);
-    if(!conn) {
-      data->state.lastconnect_id = -1;
-      if(connp)
-        *connp = NULL;
-      return CURL_SOCKET_BAD;
-    }
-
-    if(connp)
-      *connp = conn;
-    return conn->sock[FIRSTSOCKET];
-  }
+  struct connectdata *conn = Curl_cpool_get_last_conn(data);
   if(connp)
-    *connp = NULL;
-  return CURL_SOCKET_BAD;
+    *connp = conn;
+  return conn ? conn->sock[FIRSTSOCKET] : CURL_SOCKET_BAD;
 }
 
 void Curl_conncontrol(struct connectdata *conn, int ctrl)
@@ -256,6 +240,18 @@ static void conn_report_stats(struct Curl_easy *data, int sockindex)
   }
 }
 
+void Curl_conn_report_failed(struct Curl_easy *data, int8_t sockindex)
+{
+  if(!data->conn || (sockindex != FIRSTSOCKET))
+    return;
+  /* Only filters connected at IP level have info to update. Filters
+   * still racing for a connection, like happy eyeballing, pass it on
+   * to a connected one only. */
+  (void)Curl_conn_cf_cntrl(data->conn->cfilter[sockindex], data, TRUE,
+                           CF_CTRL_CONN_INFO_UPDATE, 0, NULL);
+  conn_report_stats(data, sockindex);
+}
+
 CURLcode Curl_conn_connect(struct Curl_easy *data,
                            int8_t sockindex,
                            bool blocking,
@@ -327,7 +323,7 @@ CURLcode Curl_conn_connect(struct Curl_easy *data,
       CURL_TRC_CF(data, cf, "Curl_conn_connect(), filter returned %d",
                   (int)result);
       VERBOSE(Curl_conn_trc_filters(data, sockindex, "failed to connect"));
-      conn_report_stats(data, sockindex);
+      Curl_conn_report_failed(data, sockindex);
       goto out;
     }
 
@@ -361,7 +357,8 @@ CURLcode Curl_conn_connect(struct Curl_easy *data,
         goto out;
 
       rc = Curl_poll(cpfds.pfds, cpfds.n,
-                     CURLMIN(timeout_ms, (cpfds.n ? 1000 : 10)));
+                     CURLMIN(timeout_ms ? timeout_ms : 1000,
+                             (cpfds.n ? 1000 : 10)));
       CURL_TRC_CF(data, cf, "Curl_conn_connect(block=1), Curl_poll() -> %d",
                   rc);
       if(rc < 0) {
