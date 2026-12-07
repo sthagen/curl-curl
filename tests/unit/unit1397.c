@@ -71,8 +71,12 @@ static CURLcode test_unit1397(const char *arg)
       "EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE"
       ".e.llo.", "*.e.llo", TRUE },
     { "\xfe\xfe.e.llo.", "*.e.llo", TRUE },
-    { "h.e.llo.", "*.e.llo.", TRUE },
-    { "h.e.llo", "*.e.llo.", TRUE },
+    { "h.e.llo.", "*.e.llo.", FALSE },
+    { "h.e.llo", "*.e.llo.", FALSE },
+    { "h.e.llo", "h.e.llo.", FALSE },
+    { "h.e.llo.", "h.e.llo.", FALSE },
+    { "h.e.llo.", "h.e.llo", TRUE },
+    { ".", ".", FALSE },
     { ".h.e.llo", "*.e.llo.", FALSE },
     { "h.e.llo", "*.*.llo.", FALSE },
     { "h.e.llo", "h.*.llo", FALSE },
@@ -135,7 +139,7 @@ static CURLcode test_unit1397(const char *arg)
     curlx_free(pattern);
   }
 
-  /* Embedded NULs in the pattern should not be misinterpreted. */
+  /* Embedded NUL bytes in the pattern should not be misinterpreted. */
   if(Curl_cert_hostcheck("foo\0bar", 7, "foo", 3)) {
     curl_mfprintf(stderr, "foo\\0bar incorrectly matched foo\n");
     unitfail++;

@@ -323,6 +323,8 @@ bool Curl_host_is_ipnum(const char *hostname)
 #ifdef USE_IPV6
   struct in6_addr in6;
 #endif
+  if(!hostname || !*hostname)
+    return FALSE;
   if(curlx_inet_pton(AF_INET, hostname, &in) > 0
 #ifdef USE_IPV6
      || curlx_inet_pton(AF_INET6, hostname, &in6) > 0
@@ -1012,7 +1014,7 @@ static CURLcode resolv_unix(struct Curl_easy *data,
  * done using this struct) to decrease the reference counter again.
  *
  * If built with a synchronous resolver and use of signals is not
- * disabled by the application, then a nonzero timeout will cause a
+ * disabled by the application, then a non-zero timeout will cause a
  * timeout after the specified number of milliseconds. Otherwise, timeout
  * is ignored.
  *
